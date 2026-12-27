@@ -7,6 +7,7 @@ import type { Db } from '../db/client';
 import { memberships } from '../db/schema';
 import { requireMember } from '../http/access';
 import { AppError } from '../http/errors';
+import type { PeerBus } from './bus';
 import { FloorRoom } from './room';
 
 function percentile(values: number[], p: number) {
@@ -15,7 +16,7 @@ function percentile(values: number[], p: number) {
   return sorted[Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length))];
 }
 
-export async function registerRealtime(app: FastifyInstance, db: Db, config: Config) {
+export async function registerRealtime(app: FastifyInstance, db: Db, config: Config, bus?: PeerBus) {
   await app.register(websocket, { options: { maxPayload: 4096 } });
   const rooms = new Map<string, FloorRoom>();
 
@@ -31,11 +32,13 @@ export async function registerRealtime(app: FastifyInstance, db: Db, config: Con
             .where(and(eq(memberships.orgId, orgId), eq(memberships.userId, userId)))
             .then(() => {}),
         onEmpty: () => rooms.delete(orgId),
+        publish: bus && (msg => bus.publish(orgId, msg)),
       });
       rooms.set(orgId, room);
     }
     return room;
   };
+  bus?.onMessage((orgId, from, msg) => rooms.get(orgId)?.receive(from, msg));
 
   app.get(
     '/realtime',
@@ -71,6 +74,7 @@ export async function registerRealtime(app: FastifyInstance, db: Db, config: Con
 
   app.addHook('onClose', async () => {
     for (const r of rooms.values()) r.close();
+    await bus?.close();
   });
 }
 

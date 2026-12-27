@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
-import { api, type Avatar, type FloorData } from '../api';
+import { pickDesk } from '@kynetra/shared';
+import { api, ApiError, type Avatar, type FloorData } from '../api';
 
 const BODY = ['#2f6f8f', '#e07a5f', '#3d8a7a', '#8d6cab', '#d9a441', '#c45d7a'];
 const SKIN = ['#f3d3b8', '#e2b48f', '#d6a07a', '#b67c56', '#7a4b2f', '#5a3420'];
@@ -43,14 +44,28 @@ export function Onboarding({ data }: { data: FloorData }) {
   const [workMode, setWorkMode] = useState<'office' | 'remote'>('remote');
 
   // first free desk: the newcomer desk if nobody has it, otherwise a free desk in the chosen team
-  const taken = new Set(data.people.filter(p => p.id !== data.meId).map(p => p.desk));
-  const deskKey =
-    (me?.desk && !taken.has(me.desk) ? me.desk : null) ??
-    data.layout.desks.find(d => !taken.has(d.id) && (d.id === 'mine' || d.team === teamKey))?.id ??
-    null;
+  const freeDesk = (floor: FloorData) =>
+    pickDesk(
+      floor.layout.desks,
+      new Set(floor.people.filter(p => p.id !== floor.meId).map(p => p.desk)),
+      teamKey,
+      floor.people.find(p => p.id === floor.meId)?.desk,
+    );
+  const deskKey = freeDesk(data);
 
   const save = useMutation({
-    mutationFn: () => api.updateMe(data.org.id, { avatar, teamKey, workMode, deskKey }),
+    mutationFn: async () => {
+      let desk = deskKey;
+      // people who arrive together are offered the same desk: look again and take the next one
+      for (let attempt = 1; ; attempt++) {
+        try {
+          return await api.updateMe(data.org.id, { avatar, teamKey, workMode, deskKey: desk });
+        } catch (err) {
+          if (!(err instanceof ApiError && err.status === 409) || attempt === 6) throw err;
+          desk = freeDesk(await api.floor(data.org.id));
+        }
+      }
+    },
     onSuccess: () =>
       Promise.all([qc.invalidateQueries({ queryKey: ['me'] }), qc.invalidateQueries({ queryKey: ['floor'] })]),
   });

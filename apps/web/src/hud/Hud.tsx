@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { DEMO, personById, useOffice, walkTo, walkToPerson } from '../state';
 import { STATUS_COLOR } from '../world/Avatar';
 import { ScreenPanel, VoicePanel } from './Voice';
+import { Tour } from './Tour';
 import { zones, type Status } from '@kynetra/shared';
 
 const STATUS_LABEL: Record<Status, string> = {
@@ -23,13 +24,17 @@ function useClock() {
   return now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
+const greeting = (hour = new Date().getHours()) =>
+  hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+
 function Header({ onLeave }: { onLeave?: () => void }) {
   const time = useClock();
   const statuses = useOffice(s => s.statuses);
-  const people = useOffice(s => s.people);
+  const everyone = useOffice(s => s.people);
   const orgName = useOffice(s => s.orgName);
   const floorName = useOffice(s => s.floorName);
   const online = useOffice(s => s.online);
+  const people = everyone.filter(p => p.role !== VISITOR || online[p.id]);
   // live: connected and not away; demo: everyone not away
   const here = people.filter(p => (DEMO || online[p.id]) && statuses[p.id] !== 'away');
   const inOffice = here.filter(p => p.where === 'office').length;
@@ -38,7 +43,7 @@ function Header({ onLeave }: { onLeave?: () => void }) {
       <p className="eyebrow">
         {orgName} · {floorName}
       </p>
-      <h1>Good morning</h1>
+      <h1>{greeting()}</h1>
       {onLeave && (
         <button className="link" onClick={onLeave}>
           ← Lobby
@@ -56,6 +61,9 @@ function Header({ onLeave }: { onLeave?: () => void }) {
     </header>
   );
 }
+
+/** Title the server gives to guest passes. */
+const VISITOR = 'Visitor';
 
 function PeopleList() {
   const people = useOffice(s => s.people);
@@ -76,7 +84,8 @@ function PeopleList() {
               <h2>{label}</h2>
               <ul>
                 {people
-                  .filter(p => p.team === team)
+                  // guests who have left are not colleagues to list
+                  .filter(p => p.team === team && (p.role !== VISITOR || online[p.id]))
                   .map(p => {
                     const st = statuses[p.id];
                     const near = nearby.includes(p.id);
@@ -98,7 +107,8 @@ function PeopleList() {
                           <span className="who">
                             <b>{p.name}</b>
                             <small>
-                              {p.role} · {STATUS_LABEL[st]}
+                              {p.role}
+                              {here && ` · ${STATUS_LABEL[st]}`}
                             </small>
                           </span>
                           {near ? (
@@ -147,11 +157,11 @@ function Conversation() {
     return (
       <div className="panel convo live" role="status">
         <div className="faces">
-          {talkable.map(id => (
+          {talkable.map((id, i) => (
             <i
               key={id}
               className={voice.speaking.includes(id) ? 'speaking' : undefined}
-              style={{ background: personById(id)?.body }}
+              style={{ background: personById(id)?.body, animationDelay: `${Math.min(i, 5) * 50}ms` }}
             >
               {firstName(id)[0]}
             </i>
@@ -313,6 +323,7 @@ function Toasts() {
 
 export function Hud({ onLeave }: { onLeave?: () => void }) {
   const toast = useOffice(s => s.toast);
+  const [touring, setTouring] = useState(DEMO);
   const myTeam = useOffice(s => (s.me?.team ? s.zoneNames[s.me.team] : undefined));
   useEffect(() => {
     const t = setTimeout(() => toast(myTeam ? `You're in. Your desk is by the ${myTeam}` : "You're in."), 900);
@@ -327,7 +338,7 @@ export function Hud({ onLeave }: { onLeave?: () => void }) {
       <div className="hud-side">
         <KnockCard />
         <ScreenPanel />
-        <CoffeeInvite />
+        {touring ? <Tour onClose={() => setTouring(false)} onLeave={onLeave} /> : <CoffeeInvite />}
       </div>
       <div className="hud-bottom">
         <MyStatus />

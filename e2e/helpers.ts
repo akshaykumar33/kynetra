@@ -16,7 +16,7 @@ export async function signIn(page: Page, email: string) {
  * campus shortcut, and waits until the floor is ready.
  */
 export async function waitForFloor(page: Page) {
-  const floorHeading = page.getByRole('heading', { name: 'Good morning' });
+  const floorHeading = page.getByRole('heading', { name: /^Good (morning|afternoon|evening)$/ });
   const shortcut = page.getByRole('button', { name: 'Go straight to my desk' });
   await expect(floorHeading.or(shortcut)).toBeVisible({ timeout: 30_000 });
   if (await shortcut.isVisible()) await shortcut.click();

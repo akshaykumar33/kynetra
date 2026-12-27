@@ -13,9 +13,9 @@ export interface SessionUser {
   name: string;
 }
 
-export async function startSession(db: Db, config: Config, reply: FastifyReply, userId: string) {
+export async function startSession(db: Db, config: Config, reply: FastifyReply, userId: string, ttlHours?: number) {
   const token = newToken();
-  const expiresAt = new Date(Date.now() + config.SESSION_TTL_DAYS * 86_400_000);
+  const expiresAt = new Date(Date.now() + (ttlHours ?? config.SESSION_TTL_DAYS * 24) * 3_600_000);
   await db.insert(sessions).values({ tokenHash: hashToken(token), userId, expiresAt });
   reply.setCookie(SESSION_COOKIE, token, {
     path: '/',

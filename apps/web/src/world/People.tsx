@@ -1,7 +1,7 @@
 import { Html, OrbitControls } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
-import { Vector3, type Group } from 'three';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Vector3, type Group, type Mesh, type MeshBasicMaterial } from 'three';
 import type { OrbitControls as OrbitImpl } from 'three-stdlib';
 import {
   deskById,
@@ -10,6 +10,7 @@ import {
   nextKnock,
   ROOM,
   step,
+  VOICE_RANGE,
   WALK_SPEED,
   zoneAt,
   zones,
@@ -18,7 +19,8 @@ import {
 import { sampleAt } from '../realtime';
 import { DEMO, followTick, player, positions, useOffice } from '../state';
 import { VideoBubble } from '../hud/Voice';
-import { Avatar } from './Avatar';
+import { Avatar, type Pose } from './Avatar';
+import { REDUCED } from '../motion';
 
 function turnToward(g: Group, dx: number, dz: number, dt: number) {
   const goal = Math.atan2(dx, dz);
@@ -26,6 +28,53 @@ function turnToward(g: Group, dx: number, dz: number, dt: number) {
   diff = Math.atan2(Math.sin(diff), Math.cos(diff));
   g.rotation.y += diff * Math.min(1, dt * 10);
 }
+
+/** Shows where you are heading: a ring that pulses at the end of your route and fades as you arrive. */
+function WalkMarker() {
+  const ring = useRef<Mesh>(null);
+  useFrame(({ clock }, dt) => {
+    if (!ring.current) return;
+    const goal = player.path[player.path.length - 1];
+    const mat = ring.current.material as MeshBasicMaterial;
+    if (goal) ring.current.position.set(goal.x, 0.04, goal.z);
+    mat.opacity += ((goal ? 0.8 : 0) - mat.opacity) * Math.min(1, dt * 9);
+    ring.current.visible = mat.opacity > 0.02;
+    ring.current.scale.setScalar(REDUCED ? 1 : 1 + Math.sin(clock.elapsedTime * 5) * 0.14);
+  });
+  return (
+    <mesh ref={ring} rotation-x={-Math.PI / 2} visible={false}>
+      <ringGeometry args={[0.24, 0.34, 36]} />
+      <meshBasicMaterial color="#2f6f8f" transparent opacity={0} depthWrite={false} />
+    </mesh>
+  );
+}
+
+/** How far your voice carries. It opens when someone is in range and closes when you walk away. */
+function VoiceCircle({ open }: { open: boolean }) {
+  const g = useRef<Group>(null);
+  useFrame((_, dt) => {
+    if (!g.current) return;
+    const s = g.current.scale.x;
+    const goal = open ? 1 : 0.001;
+    g.current.scale.setScalar(REDUCED ? goal : s + (goal - s) * Math.min(1, dt * 6));
+    g.current.visible = g.current.scale.x > 0.02;
+  });
+  return (
+    <group ref={g} scale={0.001}>
+      <mesh rotation-x={-Math.PI / 2} position={[0, 0.025, 0]}>
+        <circleGeometry args={[VOICE_RANGE, 64]} />
+        <meshBasicMaterial color="#3fb67d" transparent opacity={0.1} depthWrite={false} />
+      </mesh>
+      <mesh rotation-x={-Math.PI / 2} position={[0, 0.03, 0]}>
+        <ringGeometry args={[VOICE_RANGE - 0.05, VOICE_RANGE, 72]} />
+        <meshBasicMaterial color="#3fb67d" transparent opacity={0.5} depthWrite={false} />
+      </mesh>
+    </group>
+  );
+}
+
+/** Seconds the camera takes to come down from the ceiling when you arrive on the floor. */
+const ARRIVAL = 1.7;
 
 // ---------- the player ----------
 export function Player() {
@@ -40,6 +89,9 @@ export function Player() {
   const hearing = useOffice(s => s.voice.hearing);
   const speakingMe = useOffice(s => !!s.me && s.voice.speaking.includes(s.me.id));
   const nearby = useOffice(s => s.nearby);
+  const arrival = useRef(REDUCED ? ARRIVAL : 0);
+  const pose = useRef<Pose>('rest');
+  const audible = (voiceOn ? hearing.length : nearby.length) > 0 && myStatus !== 'focus';
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -85,6 +137,20 @@ export function Player() {
     if (byKeys) {
       player.path = [];
       move.normalize();
+    }
+
+    // Arriving: glide from high above to beside you. Steering or dragging takes over at once.
+    if (arrival.current < ARRIVAL && controls.current) {
+      const eased = (a: number) => 1 - (1 - a / ARRIVAL) ** 3;
+      const far = (a: number) => 1.6 - 0.6 * eased(a);
+      const from = arrival.current === 0 ? 1 : far(arrival.current); // the scene starts at the final view
+      arrival.current = byKeys ? ARRIVAL : Math.min(ARRIVAL, arrival.current + Math.min(rawDt, 0.05));
+      const goal = controls.current.target;
+      if (!byKeys)
+        camera.position
+          .sub(goal)
+          .multiplyScalar(far(arrival.current) / from)
+          .add(goal);
     }
 
     const before = p.clone();
@@ -138,11 +204,16 @@ export function Player() {
         enablePan={false}
         minDistance={6}
         maxDistance={34}
+        onStart={() => {
+          arrival.current = ARRIVAL;
+        }}
         minPolarAngle={0.35}
         maxPolarAngle={1.25}
         enableDamping
       />
+      <WalkMarker />
       <group ref={g} position={player.pos.toArray()} rotation-y={Math.PI}>
+        <VoiceCircle open={audible} />
         <Avatar
           body={me?.body ?? '#2f6f8f'}
           skin={me?.skin ?? '#d6a07a'}
@@ -150,7 +221,8 @@ export function Player() {
           name="You"
           status={myStatus}
           speedRef={speed}
-          talking={(voiceOn ? hearing.length : nearby.length) > 0 && myStatus !== 'focus'}
+          talking={audible}
+          poseRef={pose}
           speaking={speakingMe}
           isMe
         />
@@ -179,6 +251,32 @@ function homeFor(p: Person, meetingIndex: number) {
   return d ? new Vector3(d.x, 0, d.z + d.facing * 0.85) : null;
 }
 
+/** What simulated colleagues say when you walk up. Real colleagues use their own voice. */
+const CHATTER = [
+  ['Hey! Good timing.', 'I was about to send you a message.', 'So much easier in person.'],
+  ['Oh, hi!', 'Want to look at this together?', 'Pull up a chair.'],
+  ['Morning! Coffee after this?', 'The machine is finally fixed.', 'See you in the lounge.'],
+  ['Hi there!', 'Just wrapping something up.', 'Ask me anything.'],
+];
+
+function SpeechBubble({ seed }: { seed: number }) {
+  const [line, setLine] = useState(0);
+  const lines = CHATTER[seed % CHATTER.length];
+  useEffect(() => {
+    if (line >= lines.length) return;
+    const t = setTimeout(() => setLine(l => l + 1), 2800);
+    return () => clearTimeout(t);
+  }, [line, lines]);
+  if (line >= lines.length) return null;
+  return (
+    <Html position={[0, 2.65, 0]} center distanceFactor={18} zIndexRange={[6, 0]} style={{ pointerEvents: 'none' }}>
+      <div key={line} className="speech">
+        {lines[line]}
+      </div>
+    </Html>
+  );
+}
+
 function Colleague({ person, home }: { person: Person; home: Vector3 }) {
   const g = useRef<Group>(null);
   const speed = useRef(0);
@@ -190,6 +288,10 @@ function Colleague({ person, home }: { person: Person; home: Vector3 }) {
   const route = useRef<Vector3[]>([]);
   const nextTrip = useRef(8 + Math.random() * 30);
   const waitUntil = useRef(0);
+  const pose = useRef<Pose>('rest');
+  const greetUntil = useRef(0);
+  const wasTalking = useRef(false);
+  const seed = useMemo(() => [...person.id].reduce((n, c) => n + c.charCodeAt(0), 0), [person.id]);
 
   useEffect(() => {
     positions.set(person.id, pos);
@@ -248,6 +350,14 @@ function Colleague({ person, home }: { person: Person; home: Vector3 }) {
     }
     speed.current += (moving - speed.current) * Math.min(1, dt * 10);
     g.current.position.copy(pos);
+
+    // they wave as you walk up, then chat; otherwise they drink coffee or work
+    if (talking && !wasTalking.current) greetUntil.current = t + 1.6;
+    wasTalking.current = talking;
+    if (t < greetUntil.current) pose.current = 'wave';
+    else if (talking) pose.current = 'rest';
+    else if (next && t <= waitUntil.current) pose.current = 'sip';
+    else pose.current = person.status === 'meeting' ? 'rest' : 'type';
   });
 
   if (status === 'away') return null;
@@ -262,7 +372,9 @@ function Colleague({ person, home }: { person: Person; home: Vector3 }) {
         remote={person.where === 'remote'}
         speedRef={speed}
         talking={talking}
+        poseRef={pose}
       />
+      {talking && <SpeechBubble seed={seed} />}
     </group>
   );
 }
@@ -277,6 +389,8 @@ function RemoteColleague({ person }: { person: Person }) {
   const speaking = useOffice(s => s.voice.speaking.includes(person.id));
   const pos = useMemo(() => new Vector3(), []);
   const at = useMemo(() => ({ x: 0, z: 0, ry: 0 }), []);
+  const pose = useRef<Pose>('rest');
+  const desk = useMemo(() => homeFor({ ...person, status: 'available' }, 0), [person]);
 
   useEffect(() => {
     positions.set(person.id, pos);
@@ -292,6 +406,8 @@ function RemoteColleague({ person }: { person: Person }) {
     pos.set(at.x, 0, at.z);
     g.current.position.copy(pos);
     g.current.rotation.y = at.ry;
+    // typing only when they really are at their own desk
+    pose.current = desk && !talking && Math.hypot(desk.x - pos.x, desk.z - pos.z) < 0.9 ? 'type' : 'rest';
     const moving = dt > 0 ? Math.min(1, moved / (WALK_SPEED * dt)) : 0;
     speed.current += (moving - speed.current) * Math.min(1, dt * 10);
   });
@@ -308,6 +424,7 @@ function RemoteColleague({ person }: { person: Person }) {
         speedRef={speed}
         talking={talking}
         speaking={speaking}
+        poseRef={pose}
       />
       {talking && (
         <Html position={[0, 2.5, 0]} center distanceFactor={18} zIndexRange={[5, 0]} style={{ pointerEvents: 'none' }}>

@@ -167,7 +167,9 @@ export const useOffice = create<OfficeState>((set, get) => ({
   memberStatus: (id, status) => set(s => ({ statuses: { ...s.statuses, [id]: status } })),
   loadFloor: data => {
     const me = data.people.find(p => p.id === data.meId) ?? null;
-    const people = data.people.filter(p => p.id !== data.meId);
+    const people = data.people
+      // other visitors' guest passes are not colleagues, so the simulation leaves them out
+      .filter(p => p.id !== data.meId && !(DEMO && (p.role === 'Visitor' || !p.desk)));
     set({
       orgId: data.org.id,
       orgName: data.org.name,

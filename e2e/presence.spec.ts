@@ -30,7 +30,7 @@ test('two people see each other move, focus, talk and leave', async ({ browser }
   // Lena walks; measure how long until Sam's client receives the move
   // the person moving is the tab in front; background tabs have their timers throttled
   await lena.bringToFront();
-  await lena.getByRole('heading', { name: 'Good morning' }).click();
+  await lena.getByRole('heading', { name: /^Good (morning|afternoon|evening)$/ }).click();
   const start = await lena.evaluate(() => {
     const o = (window as unknown as { __office: Hook }).__office;
     return { x: o.player.pos.x, z: o.player.pos.z };
