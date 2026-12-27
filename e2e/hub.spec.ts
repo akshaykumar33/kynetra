@@ -37,7 +37,9 @@ test('arrive in the world, find your tower, take the lift to your floor', async 
   await expect(page.getByText('Going up to floor 4…')).toBeVisible();
 
   // step out on the floor, then head back down
-  await expect(page.getByRole('heading', { name: /^Good (morning|afternoon|evening)$/ })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('heading', { name: /^Good (morning|afternoon|evening)$/ })).toBeVisible({
+    timeout: 20_000,
+  });
   await expect(page.getByText('Northgate · Floor 4')).toBeVisible();
   await page.getByRole('button', { name: '← Lobby' }).click();
   await expect(page.getByRole('heading', { name: 'Northgate Tower' })).toBeVisible();
