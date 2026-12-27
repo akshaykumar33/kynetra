@@ -15,7 +15,11 @@ test('a new member signs in, sets up and lands on their floor', async ({ page })
   await waitForFloor(page);
   await welcomed;
   // seeded colleagues come from the database
-  await expect(page.getByRole('button', { name: /Mei Lin.*Focusing/ })).toBeVisible();
+  const mei = page.getByRole('button', { name: /Mei Lin.*SRE/ });
+  await expect(mei).toBeVisible();
+  // she is not connected, so the list says offline and does not claim she is focusing
+  await expect(mei).toContainText('Offline');
+  await expect(mei).not.toContainText('Focusing');
 });
 
 test('a status change is saved and survives a reload', async ({ page }) => {

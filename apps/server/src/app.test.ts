@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp, CSRF_HEADER } from './app';
 import { loadConfig } from './config';
 import { openDatabase, type Database } from './db/client';
+import { removeExpiredGuests } from './auth/guests';
 import { organizations } from './db/schema';
 import { NEW_MEMBER_EMAIL, seedNorthgate } from './db/seed';
 
@@ -516,5 +517,62 @@ describe('sessions', () => {
     const cookie = await signIn('noah@northgate.test');
     expect((await call(cookie, 'POST', '/auth/logout')).statusCode).toBe(200);
     expect((await call(cookie, 'GET', '/api/v1/me')).statusCode).toBe(401);
+  });
+});
+
+describe('public demo', () => {
+  const guestConfig = loadConfig({ NODE_ENV: 'test', DATABASE_URL: 'memory://', GUEST_ACCESS: '1', VOICE_OFF: '1' });
+  let demo: FastifyInstance;
+  beforeAll(async () => {
+    demo = await buildApp({ db: database.db, config: guestConfig });
+  });
+  afterAll(() => demo.close());
+
+  const enter = async () => {
+    const res = await demo.inject({ method: 'POST', url: '/auth/guest', headers: { [CSRF_HEADER]: '1' } });
+    expect(res.statusCode).toBe(200);
+    return `kynetra_sid=${res.cookies.find(c => c.name === 'kynetra_sid')!.value}`;
+  };
+
+  it('has no guest door unless it is switched on', async () => {
+    const res = await app.inject({ method: 'POST', url: '/auth/guest', headers: { [CSRF_HEADER]: '1' } });
+    expect(res.statusCode).toBe(404);
+  });
+
+  it('gives each guest their own account on the demo floor without admin rights', async () => {
+    const [a, b] = [await enter(), await enter()];
+    const meA = (await call(a, 'GET', '/api/v1/me')).json();
+    const meB = (await call(b, 'GET', '/api/v1/me')).json();
+    expect(meA.user.id).not.toBe(meB.user.id);
+    expect(meA.orgs).toEqual([{ id: northgateId, name: 'Northgate', role: 'guest', onboarded: false }]);
+    expect((await call(a, 'GET', `/api/v1/orgs/${northgateId}/floor`)).statusCode).toBe(200);
+    expect((await call(a, 'GET', `/api/v1/orgs/${northgateId}/invites`)).statusCode).toBe(403);
+  });
+
+  it('says plainly that voice is off', async () => {
+    const cookie = await enter();
+    const res = await demo.inject({
+      method: 'POST',
+      url: `/api/v1/orgs/${northgateId}/voice-token`,
+      headers: { cookie, [CSRF_HEADER]: '1' },
+    });
+    expect(res.statusCode).toBe(503);
+    expect(errorCode(res)).toBe('voice_off');
+  });
+
+  it('removes expired guests, the company they founded and frees its floor, but no one else', async () => {
+    const cookie = await enter();
+    const colleague = await signIn('lena@northgate.test');
+    const { buildings } = (await call(cookie, 'GET', '/api/v1/vacancies')).json();
+    const body = { name: 'Guest Co', buildingId: buildings[0].id, level: buildings[0].vacant[0], teams: ['One'] };
+    expect((await call(cookie, 'POST', '/api/v1/orgs', body)).statusCode).toBe(201);
+    expect((await call(colleague, 'POST', '/api/v1/orgs', body)).statusCode).toBe(409);
+
+    expect(await removeExpiredGuests(database.db)).toBe(0);
+    expect(await removeExpiredGuests(database.db, new Date(Date.now() + 25 * 3_600_000))).toBeGreaterThan(0);
+
+    expect((await call(cookie, 'GET', '/api/v1/me')).statusCode).toBe(401);
+    expect((await call(colleague, 'GET', '/api/v1/me')).statusCode).toBe(200);
+    expect((await call(colleague, 'POST', '/api/v1/orgs', body)).statusCode).toBe(201);
   });
 });

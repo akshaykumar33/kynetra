@@ -36,7 +36,7 @@ a closed home can only be entered by its owner and the people they invite.
   camera, microphone or screen.
 - **Location.** No GPS or IP-based location. The optional city map (roadmap Phase 12) would be
   opt-in, per trip, and never stored.
-- **Movement history.** Positions on the floor are live only and are not logged (from Phase 03).
+- **Movement history.** Positions on the floor are live only and are not logged. When several server instances run, they pass positions to each other through Postgres notifications, which are never written to a table (from Phase 03).
 - **Audio or video.** Conversations are not recorded or transcribed. Audio and video pass through the
   LiveKit media server only to the people within voice range, and your microphone is muted whenever
   nobody is near. Voice is off until you turn it on.
@@ -45,6 +45,8 @@ a closed home can only be entered by its owner and the people they invite.
 
 - Sessions expire after 30 days, and signing out deletes the session on the server immediately.
 - Invites expire after 7 days.
+- On a public demo server (`GUEST_ACCESS=1`) guest accounts, their homes, notes and any company they
+  founded are deleted 24 hours after they arrive (when the next guest signs in).
 - Deleting a user is a soft delete (`deleted_at`) until the export and erase tools in Phase 11.
 
 ## Security notes

@@ -8,9 +8,12 @@ import {
   type Status,
 } from '@kynetra/shared';
 import type { WebSocket } from 'ws';
+import type { PeerMessage } from './bus';
 
 const MAX_BUFFERED_BYTES = 1_000_000; // a client this far behind skips snapshots instead of growing memory
 const MAX_MESSAGES_PER_SECOND = 40;
+const PEER_BEAT_MS = 10_000; // how often instances repeat who they hold
+const PEER_LOST_MS = 35_000; // an instance silent for this long is gone, and its people with it
 
 interface Member {
   state: MemberState;
@@ -20,17 +23,28 @@ interface Member {
   leaveTimer: NodeJS.Timeout | null;
 }
 
+/** Someone on this floor whose connection is held by another server instance. */
+interface RemoteMember {
+  state: MemberState;
+  from: string;
+  seenAt: number;
+}
+
 export interface RoomOptions {
   graceMs: number;
   /** Persists a status change the member made over the socket. */
   saveStatus: (userId: string, status: Exclude<Status, 'meeting'>) => Promise<void>;
   onEmpty: () => void;
+  /** Tells other server instances what happened here. Left out when there is only one. */
+  publish?: (msg: PeerMessage) => void;
 }
 
 /** One live floor. Holds who is here, where they stand and their status; positions are never persisted. */
 export class FloorRoom {
   private members = new Map<string, Member>();
+  private remotes = new Map<string, RemoteMember>();
   private timer: NodeJS.Timeout | null = null;
+  private lastBeat = 0;
   /** Recent tick durations in ms, for the load test. */
   readonly tickDurations: number[] = [];
 
@@ -47,18 +61,22 @@ export class FloorRoom {
       if (member.leaveTimer) clearTimeout(member.leaveTimer);
       member.leaveTimer = null;
     } else {
+      // they may already be here through another instance, for example after a reconnect
+      const remote = this.remotes.get(userId);
+      this.remotes.delete(userId);
       member = {
-        state: { id: userId, x: SPAWN.x, z: SPAWN.z, ry: Math.PI, status },
+        state: { id: userId, x: SPAWN.x, z: SPAWN.z, ry: Math.PI, ...remote?.state, status },
         sockets: new Set(),
         lastMoveAt: Date.now(),
         moved: false,
         leaveTimer: null,
       };
       this.members.set(userId, member);
-      this.broadcast({ t: 'join', member: member.state }, userId);
+      if (!remote) this.broadcast({ t: 'join', member: member.state }, userId);
+      this.opts.publish?.({ t: 'join', member: member.state });
     }
     member.sockets.add(socket);
-    this.send(socket, { t: 'welcome', you: userId, members: [...this.members.values()].map(m => m.state) });
+    this.send(socket, { t: 'welcome', you: userId, members: this.everyone() });
 
     let windowStart = Date.now();
     let count = 0;
@@ -81,6 +99,72 @@ export class FloorRoom {
     this.start();
   }
 
+  private everyone(): MemberState[] {
+    return [...this.members.values(), ...this.remotes.values()].map(m => m.state);
+  }
+
+  /** Applies what another instance reports about the people connected to it. */
+  receive(from: string, msg: PeerMessage) {
+    const now = Date.now();
+    switch (msg.t) {
+      case 'hello':
+        this.beat(now);
+        return;
+      case 'here':
+        for (const state of msg.members) this.addRemote(from, state, now);
+        return;
+      case 'join':
+        this.addRemote(from, msg.member, now);
+        return;
+      case 'leave':
+        if (this.remotes.get(msg.id)?.from !== from) return;
+        this.remotes.delete(msg.id);
+        this.broadcast(msg);
+        return;
+      case 'status': {
+        const remote = this.remotes.get(msg.id);
+        if (!remote) return;
+        remote.state.status = msg.status;
+        this.broadcast(msg);
+        return;
+      }
+      case 'snapshot': {
+        const moves = msg.moves.filter(m => this.remotes.has(m.id));
+        for (const m of moves) Object.assign(this.remotes.get(m.id)!.state, { x: m.x, z: m.z, ry: m.ry });
+        // re-stamped, because clients blend movement on one server clock
+        if (moves.length) this.broadcast({ t: 'snapshot', at: now, moves });
+      }
+    }
+  }
+
+  private addRemote(from: string, state: MemberState, now: number) {
+    const local = this.members.get(state.id);
+    if (local?.sockets.size) return; // connected here as well: this copy is the one people see
+    if (local) {
+      // they dropped from this instance and came back through another one
+      if (local.leaveTimer) clearTimeout(local.leaveTimer);
+      this.members.delete(state.id);
+    }
+    const known = local || this.remotes.has(state.id);
+    this.remotes.set(state.id, { state, from, seenAt: now });
+    if (!known) this.broadcast({ t: 'join', member: state });
+    if (this.members.size === 0) this.stop();
+  }
+
+  private beat(now: number) {
+    this.lastBeat = now;
+    const members = [...this.members.values()].filter(m => m.sockets.size).map(m => m.state);
+    if (members.length) this.opts.publish?.({ t: 'here', members });
+  }
+
+  private dropSilentPeers(now: number) {
+    for (const [id, remote] of this.remotes) {
+      if (now - remote.seenAt <= PEER_LOST_MS) continue;
+      this.remotes.delete(id);
+      this.broadcast({ t: 'leave', id });
+    }
+  }
+
   private handle(userId: string, socket: WebSocket, msg: ClientMessage) {
     const member = this.members.get(userId);
     if (!member) return;
@@ -101,6 +185,7 @@ export class FloorRoom {
       case 'status': {
         member.state.status = msg.status;
         this.broadcast({ t: 'status', id: userId, status: msg.status });
+        this.opts.publish?.({ t: 'status', id: userId, status: msg.status });
         this.opts.saveStatus(userId, msg.status).catch(() => {});
         return;
       }
@@ -118,17 +203,22 @@ export class FloorRoom {
     member.leaveTimer = setTimeout(() => {
       this.members.delete(userId);
       this.broadcast({ t: 'leave', id: userId });
+      this.opts.publish?.({ t: 'leave', id: userId });
       if (this.members.size === 0) this.stop();
     }, this.opts.graceMs);
   }
 
   private start() {
-    if (!this.timer) this.timer = setInterval(() => this.tick(), TICK_MS);
+    if (this.timer) return;
+    this.timer = setInterval(() => this.tick(), TICK_MS);
+    this.lastBeat = Date.now();
+    this.opts.publish?.({ t: 'hello' });
   }
 
   private stop() {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    this.remotes.clear();
     this.opts.onEmpty();
   }
 
@@ -140,7 +230,16 @@ export class FloorRoom {
       m.moved = false;
       moves.push({ id: m.state.id, x: m.state.x, z: m.state.z, ry: m.state.ry });
     }
-    if (moves.length) this.broadcast({ t: 'snapshot', at: Date.now(), moves });
+    if (moves.length) {
+      const snapshot = { t: 'snapshot' as const, at: Date.now(), moves };
+      this.broadcast(snapshot);
+      this.opts.publish?.(snapshot);
+    }
+    const now = Date.now();
+    if (now - this.lastBeat >= PEER_BEAT_MS) {
+      this.beat(now);
+      this.dropSilentPeers(now);
+    }
     this.tickDurations.push(performance.now() - started);
     if (this.tickDurations.length > 600) this.tickDurations.shift();
   }

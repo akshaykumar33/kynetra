@@ -428,7 +428,8 @@ kbd {
 }
 
 /* ---------- sign-in, onboarding and notices ---------- */
-body:has(.screen) {
+body:has(.screen),
+body:has(.landing) {
   overflow: auto;
 }
 .screen {
@@ -658,9 +659,12 @@ fieldset {
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
   background: #222;
 }
-.screen {
+figure.screen {
+  display: block;
+  min-height: 0;
   padding: 8px;
   width: min(560px, 100%);
+  background: var(--paper-glass);
 }
 .screen-video {
   width: 100%;
@@ -1232,4 +1236,451 @@ fieldset {
 .home-owner .field-row input[type='email'] {
   min-width: 0;
   flex: 1;
+}
+
+/* ---------- motion ---------- */
+:root {
+  --ease-out: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-pop: cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+.btn,
+.seg button,
+.people li button,
+.towers button,
+.lift button {
+  transition:
+    background-color 0.15s var(--ease-out),
+    box-shadow 0.15s var(--ease-out),
+    transform 0.12s var(--ease-out);
+}
+.btn:active:not(:disabled),
+.seg button:active {
+  transform: scale(0.97);
+}
+
+/* the office opens up from the edges: each panel comes from the side it lives on */
+.hud-top > * {
+  animation: from-top 0.42s var(--ease-out) backwards;
+}
+.hud-top > :nth-child(2) {
+  animation-delay: 60ms;
+}
+.hud-side > * {
+  animation: from-left 0.32s var(--ease-out) backwards;
+}
+.hud-bottom > * {
+  animation: from-bottom 0.32s var(--ease-out) backwards;
+}
+@keyframes from-top {
+  from {
+    opacity: 0;
+    transform: translateY(-14px);
+  }
+}
+@keyframes from-left {
+  from {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+}
+@keyframes from-bottom {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+.faces i {
+  animation: pop 0.26s var(--ease-pop) backwards;
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+}
+
+/* what a colleague says grows out of the person saying it */
+.speech {
+  position: relative;
+  padding: 7px 13px;
+  border-radius: 14px;
+  background: var(--paper);
+  border: 1px solid #9fdcbd;
+  color: var(--ink);
+  font: 700 14px/1.3 var(--body);
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(60, 50, 35, 0.14);
+  transform-origin: 50% 100%;
+  animation: say 0.24s var(--ease-pop);
+}
+.speech::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -5px;
+  width: 9px;
+  height: 9px;
+  margin-left: -5px;
+  background: inherit;
+  border: inherit;
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
+}
+@keyframes say {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.8);
+  }
+}
+
+/* ---------- office tour ---------- */
+.tour {
+  width: 290px;
+  padding: 12px 16px 16px;
+}
+.tour-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.tour-dots {
+  display: flex;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.tour-dots li {
+  width: 22px;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--line);
+  transition: background-color 0.25s var(--ease-out);
+}
+.tour-dots .now {
+  background: var(--teal);
+}
+.tour-dots .done {
+  background: var(--green);
+}
+.tour-step {
+  animation: from-left 0.28s var(--ease-out);
+}
+.tour-step b {
+  display: block;
+  margin-top: 6px;
+  font: 600 19px/1.2 var(--display);
+}
+.tour-step p {
+  margin: 4px 0 12px;
+  color: var(--ink-soft);
+}
+@media (max-width: 760px) {
+  .tour {
+    width: 100%;
+    padding: 8px 14px 12px;
+  }
+  .tour-step p {
+    margin-bottom: 8px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hud-top > *,
+  .hud-side > *,
+  .hud-bottom > *,
+  .faces i,
+  .speech,
+  .tour-step {
+    animation: fade-in 0.2s;
+  }
+  .btn:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+/* on wide screens the people list hangs from the corner, so it can't squeeze the cards on the left */
+@media (min-width: 761px) {
+  .hud-top .people {
+    position: absolute;
+    right: 16px;
+    top: calc(16px + env(safe-area-inset-top, 0px));
+  }
+}
+
+/* a sentence with a bold start reads as one sentence, not as two columns */
+.convo.quiet:not(:has(button)) {
+  display: block;
+}
+@media (min-width: 761px) {
+  /* keep the middle of the city clear: your own card sits in the corner under the list of places */
+  .hud-top .you {
+    position: absolute;
+    right: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    max-height: 32vh;
+    overflow: auto;
+  }
+}
+@media (max-width: 760px) {
+  /* you stand in the middle of the screen, so cards stay in the top and bottom thirds */
+  .hud:has(.tour) .meta,
+  .hud:has(.tour) .header .eyebrow {
+    display: none;
+  }
+  .hud:has(.tour) {
+    gap: 8px;
+  }
+  .hud-side {
+    justify-content: flex-start;
+  }
+  .toasts {
+    bottom: calc(222px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* ---------- front page ---------- */
+.landing {
+  overflow-x: clip;
+  background: linear-gradient(#f6efe4, var(--sky) 90vh);
+}
+.landing h1,
+.landing h2,
+.landing h3 {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.landing h2 {
+  font-size: clamp(28px, 4vw, 44px);
+  line-height: 1.1;
+}
+.landing-hero {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(340px, 5fr) 8fr;
+  align-items: center;
+  gap: clamp(24px, 5vw, 80px);
+  padding: 32px 0 32px clamp(20px, 6vw, 96px);
+}
+.landing-intro {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 420px;
+}
+.landing-intro h1 {
+  font-size: clamp(44px, 6vw, 72px);
+  line-height: 1;
+}
+.landing-intro .lede {
+  font-size: 18px;
+  line-height: 1.5;
+}
+.landing .btn {
+  padding: 13px 20px;
+  border-radius: 12px;
+  font-size: 15px;
+}
+.landing-art {
+  width: 100%;
+  height: min(78dvh, 760px);
+  object-fit: cover;
+  object-position: 42% 45%;
+  border-radius: 28px 0 0 28px;
+  box-shadow: 0 24px 64px rgba(60, 50, 35, 0.18);
+}
+.moments {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: clamp(64px, 10vw, 128px) clamp(20px, 5vw, 64px) 0;
+}
+.moments > h2 {
+  max-width: 14ch;
+}
+.moments-body {
+  display: grid;
+  grid-template-columns: 4fr 7fr;
+  gap: clamp(24px, 5vw, 72px);
+}
+.moments ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.moments li {
+  min-height: 72vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  opacity: 0.38;
+  transition: opacity 0.3s var(--ease-out);
+}
+.moments li[data-active='true'] {
+  opacity: 1;
+}
+.moments li h3 {
+  font-size: 28px;
+  line-height: 1.15;
+}
+.moments li p {
+  margin: 0;
+  max-width: 34ch;
+  font-size: 17px;
+  line-height: 1.55;
+  color: #55514b;
+}
+.moments li img {
+  display: none;
+}
+.moments-stage {
+  position: sticky;
+  top: 14vh;
+  height: 72vh;
+  border-radius: 28px;
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(60, 50, 35, 0.18);
+}
+.moments-stage img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transform: scale(1.06);
+  transition:
+    opacity 0.45s var(--ease-out),
+    transform 0.9s var(--ease-out);
+}
+.moments-stage img[data-active='true'] {
+  opacity: 1;
+  transform: none;
+}
+.landing-city {
+  margin-top: clamp(64px, 10vw, 128px);
+}
+.landing-city img {
+  display: block;
+  width: 100%;
+  height: min(72vh, 720px);
+  object-fit: cover;
+  object-position: 50% 30%;
+}
+.landing-city div {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 48px 20px 88px;
+  text-align: center;
+}
+.landing-city p {
+  margin: 12px 0 24px;
+  font-size: 17px;
+  line-height: 1.55;
+  color: #55514b;
+}
+@media (max-width: 860px) {
+  .landing-hero {
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 40px 20px 0;
+  }
+  .landing-intro {
+    max-width: none;
+  }
+  .landing-art {
+    height: 44vh;
+    border-radius: 24px;
+  }
+  .moments-body {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 28px;
+  }
+  .moments-stage {
+    display: none;
+  }
+  .moments li {
+    min-height: 0;
+    opacity: 1;
+    margin-bottom: 48px;
+  }
+  .moments li img {
+    display: block;
+    width: 100%;
+    height: auto;
+    margin-top: 8px;
+    border-radius: 20px;
+  }
+  .landing-city {
+    margin-top: 24px;
+  }
+  .landing-city img {
+    height: 50vh;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .landing-intro > * {
+    animation: from-bottom 0.5s var(--ease-out) backwards;
+  }
+  .landing-intro > :nth-child(2) {
+    animation-delay: 50ms;
+  }
+  .landing-intro > :nth-child(3) {
+    animation-delay: 100ms;
+  }
+  .landing-intro > :nth-child(n + 4) {
+    animation-delay: 150ms;
+  }
+  .landing-art {
+    animation: art-in 0.8s var(--ease-out);
+  }
+  /* pictures settle into place as they scroll in, tied to the scroll itself */
+  @supports (animation-timeline: view()) {
+    .moments li img,
+    .landing-city div {
+      animation: settle linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 60%;
+    }
+    .landing-city img {
+      animation: zoom-out linear both;
+      animation-timeline: view();
+    }
+    .landing-city {
+      overflow: clip;
+    }
+  }
+}
+@keyframes art-in {
+  from {
+    opacity: 0;
+    transform: translateX(48px) scale(1.02);
+  }
+}
+@keyframes settle {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+}
+@keyframes zoom-out {
+  from {
+    transform: scale(1.12);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .moments-stage img {
+    transform: none;
+    transition: opacity 0.2s;
+  }
+}
+.landing .btn.ghost {
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px #d8cfc0;
+}
+/* what happens to a guest's data must be readable on phones too */
+.landing .hint {
+  display: block;
 }

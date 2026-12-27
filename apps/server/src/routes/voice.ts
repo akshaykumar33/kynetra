@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { Config } from '../config';
 import type { Db } from '../db/client';
 import { requireMember } from '../http/access';
+import { AppError } from '../http/errors';
 
 const TOKEN_TTL = '2h';
 
@@ -15,6 +16,8 @@ export function registerVoiceRoutes(app: FastifyInstance, db: Db, config: Config
   app.post('/api/v1/orgs/:orgId/voice-token', async req => {
     const { orgId } = z.object({ orgId: z.string().uuid() }).parse(req.params);
     const { user } = await requireMember(db, req, orgId);
+    if (config.VOICE_OFF)
+      throw new AppError(503, 'voice_off', "Voice isn't set up on this server. Everything else on the floor works.");
     const room = voiceRoomFor(orgId);
     const at = new AccessToken(config.livekit.apiKey, config.livekit.apiSecret, {
       identity: user.id, // matches presence ids, so voice and avatars line up

@@ -6,6 +6,7 @@ import { registerAuthRoutes } from './auth/routes';
 import type { Config } from './config';
 import type { Db } from './db/client';
 import { AppError, registerErrorHandler } from './http/errors';
+import type { PeerBus } from './realtime/bus';
 import { registerRealtime } from './realtime/routes';
 import { registerApiRoutes } from './routes/api';
 import { registerCampusRoutes } from './routes/campus';
@@ -18,7 +19,7 @@ export const CSRF_HEADER = 'x-kynetra-csrf';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /** Builds the API app. Kept separate from main.ts so tests can inject requests without a port. */
-export async function buildApp({ db, config }: { db: Db; config: Config }) {
+export async function buildApp({ db, config, bus }: { db: Db; config: Config; bus?: PeerBus }) {
   const app = Fastify({
     logger: config.NODE_ENV === 'test' ? false : { redact: ['req.headers.cookie', 'req.headers.authorization'] },
     trustProxy: config.NODE_ENV === 'production',
@@ -47,6 +48,6 @@ export async function buildApp({ db, config }: { db: Db; config: Config }) {
   registerWorldRoutes(app, db);
   registerHomeRoutes(app, db);
   registerOrgRoutes(app, db);
-  await registerRealtime(app, db, config);
+  await registerRealtime(app, db, config, bus);
   return app;
 }

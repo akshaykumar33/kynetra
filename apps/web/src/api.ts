@@ -62,8 +62,9 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
 }
 
 export const api = {
-  providers: () => request<{ providers: string[]; devLogin: boolean }>('GET', '/auth/providers'),
+  providers: () => request<{ providers: string[]; devLogin: boolean; guest: boolean }>('GET', '/auth/providers'),
   devLogin: (email: string) => request<{ ok: true }>('POST', '/auth/dev/login', { email }),
+  guestLogin: () => request<{ ok: true }>('POST', '/auth/guest'),
   logout: () => request<{ ok: true }>('POST', '/auth/logout'),
   me: () => request<Me>('GET', '/api/v1/me'),
   floor: (orgId: string) => request<FloorData>('GET', `/api/v1/orgs/${orgId}/floor`),

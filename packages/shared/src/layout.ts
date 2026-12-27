@@ -146,3 +146,17 @@ export const northgateFloor: FloorLayout = FloorLayoutSchema.parse({
   desks: [...desks, MY_DESK],
   obstacles,
 });
+
+/**
+ * The desk to offer someone: the one they already have, else the first free desk that is
+ * theirs to take (the newcomer desk or one in their team). Null when nothing is free.
+ */
+export function pickDesk(
+  desks: readonly { id: string; team?: string | null }[],
+  taken: ReadonlySet<string>,
+  teamKey: string,
+  current?: string | null,
+): string | null {
+  if (current && !taken.has(current)) return current;
+  return desks.find(d => !taken.has(d.id) && (d.id === 'mine' || d.team === teamKey))?.id ?? null;
+}

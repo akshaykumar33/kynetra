@@ -60,7 +60,7 @@ test('walking up to someone connects real audio, and walking away ends it', asyn
 
   // Lena steps away from the entrance so they start apart
   await lena.bringToFront();
-  await lena.getByRole('heading', { name: 'Good morning' }).click();
+  await lena.getByRole('heading', { name: /^Good (morning|afternoon|evening)$/ }).click();
   await lena.keyboard.down('w');
   await reachDistance(lena, samId, 6, true);
   await lena.keyboard.up('w');
@@ -86,7 +86,7 @@ test('walking up to someone connects real audio, and walking away ends it', asyn
   await expect(sam.getByText(/Talking with .*Arjun/)).toBeVisible();
 
   // Sam walks away: audio stops within a second of leaving range (4 m)
-  await sam.getByRole('heading', { name: 'Good morning' }).click();
+  await sam.getByRole('heading', { name: /^Good (morning|afternoon|evening)$/ }).click();
   await sam.keyboard.down('s');
   const far = await reachDistance(sam, lenaId, 4.0, true);
   const samStops = await audible(sam, lenaId, false);

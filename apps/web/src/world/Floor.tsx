@@ -1,6 +1,7 @@
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import { useRef } from 'react';
-import { type BufferGeometry, type Mesh, type MeshStandardMaterial } from 'three';
+import { type BufferGeometry, type Group, type Mesh, type MeshBasicMaterial, type MeshStandardMaterial } from 'three';
+import { REDUCED } from '../motion';
 import { useOffice, walkTo } from '../state';
 import { desks, FLOOR, MY_DESK, ROOM, ROOM_DOOR, zones, type Desk } from '@kynetra/shared';
 
@@ -47,6 +48,54 @@ function Plant({ x, z, s = 1 }: { x: number; z: number; s?: number }) {
   );
 }
 
+/** Lines of work appearing on a monitor, each at its own pace. */
+function ScreenLines({ seed }: { seed: number }) {
+  const g = useRef<Group>(null);
+  useFrame(({ clock }) => {
+    if (!g.current || REDUCED) return;
+    g.current.children.forEach((line, i) => {
+      const grow = (clock.elapsedTime * 0.35 + seed * 0.37 + i * 0.23) % 1.6;
+      line.scale.x = Math.max(0.05, Math.min(1, grow * 1.6));
+    });
+  });
+  return (
+    <group ref={g} position={[-0.3, 0.13, 0.004]}>
+      {[0.52, 0.34, 0.46, 0.24].map((w, i) => (
+        <group key={i} position={[0, -i * 0.085, 0]}>
+          <mesh position={[w / 2, 0, 0]}>
+            <planeGeometry args={[w, 0.032]} />
+            <meshBasicMaterial color={i === 1 ? '#ffd88a' : '#f5fbff'} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+/** Steam over the coffee machine, so the kitchen reads as open from across the floor. */
+function Steam({ position }: { position: [number, number, number] }) {
+  const g = useRef<Group>(null);
+  useFrame(({ clock }) => {
+    g.current?.children.forEach((puff, i) => {
+      const k = (clock.elapsedTime * 0.32 + i / 4) % 1;
+      puff.position.set(Math.sin(k * 5 + i) * 0.09, k * 0.95, 0);
+      puff.scale.setScalar(0.4 + k);
+      ((puff as Mesh).material as MeshBasicMaterial).opacity = Math.sin(k * Math.PI) * 0.4;
+    });
+  });
+  if (REDUCED) return null;
+  return (
+    <group ref={g} position={position}>
+      {[0, 1, 2, 3].map(i => (
+        <mesh key={i}>
+          <sphereGeometry args={[0.11, 10, 8]} />
+          <meshBasicMaterial color="#ffffff" transparent opacity={0} depthWrite={false} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
 function DeskSet({ d, mine }: { d: Desk; mine?: boolean }) {
   const screen = useRef<Mesh<BufferGeometry, MeshStandardMaterial>>(null);
   useFrame(({ clock }) => {
@@ -69,6 +118,7 @@ function DeskSet({ d, mine }: { d: Desk; mine?: boolean }) {
       <mesh ref={screen} position={[0, 1.05, back + d.facing * 0.025]} rotation-y={d.facing === 1 ? 0 : Math.PI}>
         <planeGeometry args={[0.72, 0.4]} />
         <meshStandardMaterial color="#9cc7e6" emissive="#6fb0dd" emissiveIntensity={0.55} />
+        <ScreenLines seed={d.x + d.z} />
       </mesh>
       {mine && (
         <>
@@ -94,6 +144,7 @@ function Lounge() {
       <Block p={[-17, 0.5, -12.6]} s={[5, 1, 1.2]} c="#efe6d8" />
       <Block p={[-17, 1.02, -12.6]} s={[5.1, 0.06, 1.3]} c="#7b8c7a" />
       <Block p={[-18.4, 1.3, -12.8]} s={[0.5, 0.5, 0.45]} c="#2c2c2c" r={0.4} />
+      <Steam position={[-18.4, 1.6, -12.7]} />
       <Block p={[-16, 1.12, -12.6]} s={[0.14, 0.16, 0.14]} c="#f7f7f7" />
       <Block p={[-15.6, 1.12, -12.5]} s={[0.14, 0.16, 0.14]} c="#e07a5f" />
       {/* sofa */}

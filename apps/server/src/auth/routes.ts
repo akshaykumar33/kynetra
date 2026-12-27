@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { Config } from '../config';
 import type { Db } from '../db/client';
 import { AppError, badRequest, notFound } from '../http/errors';
+import { createGuest, GUEST_TTL_HOURS } from './guests';
 import { endSession, startSession } from './sessions';
 import { upsertUser } from './users';
 
@@ -47,6 +48,7 @@ export function registerAuthRoutes(app: FastifyInstance, db: Db, config: Config)
   app.get('/auth/providers', async () => ({
     providers: Object.keys(configured),
     devLogin: config.devLogin,
+    guest: config.GUEST_ACCESS,
   }));
 
   app.get('/auth/:provider/start', async (req, reply) => {
@@ -120,6 +122,14 @@ export function registerAuthRoutes(app: FastifyInstance, db: Db, config: Config)
         .parse(req.body);
       const user = await upsertUser(db, body);
       await startSession(db, config, reply, user.id);
+      return { ok: true };
+    });
+  }
+
+  if (config.GUEST_ACCESS) {
+    app.post('/auth/guest', { config: { rateLimit: { max: 5, timeWindow: '10 minutes' } } }, async (_req, reply) => {
+      const user = await createGuest(db);
+      await startSession(db, config, reply, user.id, GUEST_TTL_HOURS);
       return { ok: true };
     });
   }
